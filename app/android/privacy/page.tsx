@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { APP_ID, AUTHOR_PERSON_ID, PRIVACY_UPDATED, SITE_URL, jsonLd } from "@/lib/site";
+import { ANDROID_PRIVACY_UPDATED, APP_ID, AUTHOR_PERSON_ID, SITE_URL, jsonLd } from "@/lib/site";
 
 const TITLE = "MANUS for Android: privacy policy";
 
@@ -51,7 +51,7 @@ export default function AndroidPrivacyPolicy() {
           url: `${SITE_URL}/android/privacy`,
           name: TITLE,
           description: DESCRIPTION,
-          dateModified: PRIVACY_UPDATED,
+          dateModified: ANDROID_PRIVACY_UPDATED,
           about: { "@id": APP_ID },
           author: { "@id": AUTHOR_PERSON_ID },
         })}
@@ -71,7 +71,8 @@ export default function AndroidPrivacyPolicy() {
           </div>
           <h1 className="policy-title">MANUS privacy policy</h1>
           <p className="policy-effective">
-            Effective 26 October 2026. This covers the MANUS app for Android, made by Karan Oroumchi.
+            Effective 26 November 2026. This covers the MANUS app for Android, made by Karan Oroumchi. The iPhone,
+            iPad and Mac app has <Link href="/apple/privacy">its own policy</Link>.
           </p>
         </header>
 
@@ -143,8 +144,10 @@ export default function AndroidPrivacyPolicy() {
         <section>
           <h2>Links</h2>
           <p>
-            The credit line on the console opens karano.me in your browser. That&apos;s your browser
-            visiting a website, under that site&apos;s own policy. MANUS itself sends nothing.
+            The credit line on the console has two links. The version and name open karano.me, and &quot;Read how it
+            was made&quot; opens karano.me/work/manus. Before either one opens, MANUS asks a grown-up to answer a
+            multiplication question. After that it&apos;s your browser visiting a website, under that site&apos;s own
+            policy. MANUS itself sends nothing.
           </p>
         </section>
 

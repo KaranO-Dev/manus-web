@@ -37,7 +37,7 @@ import { FrameClock } from "@/lib/frame-clock";
 import { HandPipeline, type Landmark, type TrackedHand } from "@/lib/hand-pipeline";
 import { startTracker, type Tracker, type TrackerResult } from "@/lib/tracker";
 import { count } from "@/lib/events";
-import { isTypingTarget } from "@/lib/keys";
+import { isTypingTarget, modalOpen, shortcutsOn } from "@/lib/keys";
 import { useModalFocus } from "@/lib/modal-focus";
 
 export interface TelemetryState {
@@ -121,6 +121,14 @@ interface LaneBurst {
   born: number;
   grade: HitGrade;
 }
+
+/** The stage's WebGL 2 context. Asked for twice (the shader's build, then the render loop), with the same options */
+const GL_OPTIONS: WebGLContextAttributes = {
+  antialias: false,
+  powerPreference: "high-performance",
+  // The clip recorder reads the canvas between frames
+  preserveDrawingBuffer: true,
+};
 
 const HAND_CONNECTIONS: [number, number][] = [
   [0, 1], [1, 2], [2, 3], [3, 4],
@@ -307,7 +315,7 @@ export function StageCanvas({
       if (e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === "Escape" && lessonOpen) {
         closeLesson();
-      } else if (e.code === "KeyW" && !isTypingTarget(e.target)) {
+      } else if (e.code === "KeyW" && !isTypingTarget(e.target) && shortcutsOn() && (lessonOpen || !modalOpen())) {
         e.preventDefault();
         if (lessonOpen) {
           closeLesson();
@@ -649,6 +657,12 @@ export function StageCanvas({
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
+        // The tab was hidden while the camera opened: it waits for the tab's return, which opens it again
+        if (document.visibilityState === "hidden") {
+          stream.getTracks().forEach((t) => t.stop());
+          stateRef.current.cameraActive = false;
+          return;
+        }
         cameraStreamRef.current = stream;
         const track = stream.getVideoTracks()[0];
         // The camera can end on its own: the phone gives it to another app, or turns it off with the
@@ -691,14 +705,18 @@ export function StageCanvas({
   // A foldable has a selfie camera for each screen (lib/camera.ts). Opening or closing it moves the player
   // to the other screen, which changes the screen's size, while turning the phone only swaps the sides. So a
   // size change on a touch screen opens the camera again, the one for that screen. (On a computer the same
-  // change is the window moving to another monitor, which needs nothing.) A camera that ended while the tab
-  // was hidden opens again when the tab comes back.
+  // change is the window moving to another monitor, which needs nothing.) A hidden tab has no use for the
+  // camera, and its light would stay on with nothing on screen, so the camera stops when the tab is hidden and
+  // opens again when it comes back, as does a camera that ended on its own meanwhile.
   useEffect(() => {
     if (!cameraRequested) return;
     let timer: number | undefined;
     const restart = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setCameraEpoch((n) => n + 1), 400);
+      timer = window.setTimeout(() => {
+        // Not while hidden: the tab's return opens it
+        if (document.visibilityState === "visible") setCameraEpoch((n) => n + 1);
+      }, 400);
     };
 
     let area = window.screen.width * window.screen.height;
@@ -711,7 +729,13 @@ export function StageCanvas({
     window.addEventListener("resize", onResize);
 
     const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState === "hidden") {
+        window.clearTimeout(timer);
+        // stop() fires no "ended", so this doesn't trigger the reopen in the stream's lifecycle
+        cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+        stateRef.current.cameraActive = false;
+        return;
+      }
       if (cameraStreamRef.current?.getVideoTracks()[0]?.readyState !== "live") restart();
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -726,11 +750,15 @@ export function StageCanvas({
   // Hand tracking loads the first time the camera is asked for, not with the page: its runtime and model are
   // about 10 MB over the network, and mouse and touch players never need them. Once loaded it stays for the visit.
   // It runs on the page's thread, where it answers soonest; `?tracker=worker` moves it to a thread of its own
-  // (lib/tracker.ts has the figures)
+  // (lib/tracker.ts has the figures). One that fails to load, most often from a connection dropped during that
+  // download, is tried again from the alert's TRY AGAIN or the next time the camera is turned on
   const trackerRef = useRef<Tracker | null>(null);
   const onTrackerResultRef = useRef<(result: TrackerResult) => void>(() => {});
   const visionStartedRef = useRef(false);
+  /** The attempt now under way: a late word from an earlier one, given up on, changes nothing */
+  const visionAttemptRef = useRef(0);
   const unmountedRef = useRef(false);
+  const [visionAttempt, setVisionAttempt] = useState(0);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -744,9 +772,19 @@ export function StageCanvas({
   useEffect(() => {
     if (!cameraRequested || visionStartedRef.current) return;
     visionStartedRef.current = true;
+    // A new attempt clears the last one's alert
+    setVisionFailed(false);
 
     const describe = (tracker: Tracker) => `${tracker.mode}-${tracker.delegate.toLowerCase()}`;
     const onThread = new URLSearchParams(window.location.search).get("tracker") === "worker";
+    const attempt = ++visionAttemptRef.current;
+    const current = () => attempt === visionAttemptRef.current && !unmountedRef.current;
+    // Nothing is left running, so the next attempt starts from the beginning
+    const fail = () => {
+      if (!current()) return;
+      visionStartedRef.current = false;
+      setVisionFailed(true);
+    };
 
     startTracker({
       prefer: onThread ? "worker" : "main",
@@ -755,11 +793,15 @@ export function StageCanvas({
         if (trackerRef.current) setTrackerInfo(describe(trackerRef.current));
       },
       onLost: () => {
-        if (!unmountedRef.current) setVisionFailed(true);
+        if (!current()) return;
+        trackerRef.current?.close();
+        trackerRef.current = null;
+        setLandmarkerReady(false);
+        fail();
       },
     }).then(
       (tracker) => {
-        if (unmountedRef.current) {
+        if (!current()) {
           tracker.close();
           return;
         }
@@ -767,15 +809,53 @@ export function StageCanvas({
         setTrackerInfo(describe(tracker));
         setLandmarkerReady(true);
       },
-      () => {
-        if (!unmountedRef.current) setVisionFailed(true);
-      }
+      fail
     );
-  }, [cameraRequested]);
+  }, [cameraRequested, visionAttempt]);
+
+  // The sound can stop under the page: a call, Siri or an alarm on iOS, or a browser that holds it back. The
+  // engine starts it again at the next tap or key (lib/audio.ts), and this pill says so meanwhile
+  const [soundOff, setSoundOff] = useState(false);
+  useEffect(() => audioEngine.onSoundChange((on) => setSoundOff(!on)), []);
+
+  // The stage's shader takes a while to build, about 380 ms on a first desktop visit, and asking anything of it
+  // before it is linked holds the page up for that long. Where the browser builds it off the page's thread
+  // (KHR_parallel_shader_compile), it is started here and watched each frame, and the render loop below starts
+  // once it is linked. Elsewhere the loop starts a frame later and builds it as before
+  const programRef = useRef<{ prog: WebGLProgram; vs: WebGLShader; fs: WebGLShader } | null>(null);
+  const [linkedEpoch, setLinkedEpoch] = useState(-1);
+  useEffect(() => {
+    let rafId = 0;
+    const gl = glCanvasRef.current?.getContext("webgl2", GL_OPTIONS);
+    const ext = gl && !gl.isContextLost() ? gl.getExtension("KHR_parallel_shader_compile") : null;
+    if (gl && ext) {
+      const vs = gl.createShader(gl.VERTEX_SHADER)!;
+      const fs = gl.createShader(gl.FRAGMENT_SHADER)!;
+      gl.shaderSource(vs, VERTEX_SHADER_SRC);
+      gl.shaderSource(fs, FRAGMENT_SHADER_SRC);
+      gl.compileShader(vs);
+      gl.compileShader(fs);
+      const prog = gl.createProgram()!;
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      programRef.current = { prog, vs, fs };
+    }
+    const watch = () => {
+      const ready =
+        !gl || !ext || !programRef.current || gl.isContextLost() ||
+        gl.getProgramParameter(programRef.current.prog, ext.COMPLETION_STATUS_KHR);
+      if (ready) setLinkedEpoch(glEpoch);
+      else rafId = requestAnimationFrame(watch);
+    };
+    rafId = requestAnimationFrame(watch);
+    return () => cancelAnimationFrame(rafId);
+  }, [glEpoch]);
 
   // The render loop, once per animation frame: the camera texture, the shader pass, then the HUD canvas. The
   // hands and their gestures are read here too, but on the camera's beat: once for each frame the tracker answers
   useEffect(() => {
+    if (linkedEpoch !== glEpoch) return;
     let rafId = 0;
     let closed = false;
     const gestureDetector = new ChironomyGestureDetector();
@@ -785,11 +865,7 @@ export function StageCanvas({
     const hudCanvas = hudCanvasRef.current;
     if (!glCanvas || !hudCanvas) return;
 
-    const gl = glCanvas.getContext("webgl2", {
-      antialias: false,
-      powerPreference: "high-performance",
-      preserveDrawingBuffer: true,
-    });
+    const gl = glCanvas.getContext("webgl2", GL_OPTIONS);
     const ctx2d = hudCanvas.getContext("2d");
     if (!gl || !ctx2d) {
       setGlUnavailable(true);
@@ -828,12 +904,17 @@ export function StageCanvas({
       return sh;
     }
 
-    const vs = compileShader(gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
-    const fs = compileShader(gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
-    const prog = gl.createProgram()!;
-    gl.attachShader(prog, vs);
-    gl.attachShader(prog, fs);
-    gl.linkProgram(prog);
+    // The program built off the thread above, used once; a second run of this effect builds its own
+    const built = programRef.current;
+    programRef.current = null;
+    const vs = built?.vs ?? compileShader(gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
+    const fs = built?.fs ?? compileShader(gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
+    const prog = built?.prog ?? gl.createProgram()!;
+    if (!built) {
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+    }
     gl.useProgram(prog);
 
     const quadBuf = gl.createBuffer();
@@ -2022,7 +2103,7 @@ export function StageCanvas({
       gl.deleteShader(vs);
       gl.deleteShader(fs);
     };
-  }, [onTelemetry, externalTriggerRef, glEpoch]);
+  }, [onTelemetry, externalTriggerRef, glEpoch, linkedEpoch]);
 
   const currentVoiceSpec = VOICES.find((v) => v.id === voice) ?? VOICES[0];
   const currentLookSpec =
@@ -2258,16 +2339,42 @@ export function StageCanvas({
 
       {/* Alerts above the bar, then the hint and the buttons: one column, so nothing overlaps when a row wraps */}
       <div className="stage-bottom">
-        {cameraError || visionFailed ? (
+        {cameraError || (visionFailed && cameraRequested) || soundOff ? (
           <div className="stage-alerts">
             {cameraError ? (
               <span className="hud-pill hud-pill--alert" role="alert">
                 {cameraError}
               </span>
             ) : null}
-            {visionFailed ? (
+            {visionFailed && cameraRequested ? (
               <span className="hud-pill hud-pill--alert" role="alert">
                 Hand tracking didn’t load. Mouse play still works.
+                <button
+                  type="button"
+                  className="alert-action"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setVisionFailed(false);
+                    setVisionAttempt((n) => n + 1);
+                  }}
+                >
+                  TRY AGAIN
+                </button>
+              </span>
+            ) : null}
+            {soundOff ? (
+              <span className="hud-pill hud-pill--alert" role="status">
+                The sound is off.
+                <button
+                  type="button"
+                  className="alert-action"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    audioEngine.resumeSound();
+                  }}
+                >
+                  TAP TO TURN IT ON
+                </button>
               </span>
             ) : null}
           </div>
@@ -2306,7 +2413,7 @@ export function StageCanvas({
             >
               LESSON<span className="hint-long"> [W]</span>
             </button>
-            {visionFailed ? null : (
+            {visionFailed && cameraRequested ? null : (
               <span className="hud-pill" data-tracker={trackerInfo || undefined}>
                 <span className="hint-long">
                   {landmarkerReady ? "1€ VISION // READY" : cameraRequested ? "INIT VISION…" : "1€ VISION // OFF"}

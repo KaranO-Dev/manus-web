@@ -14,7 +14,16 @@ export const AUTHOR_PERSON_ID = "https://karano.me/#person";
 export const APP_ID = `${SITE_URL}/#app`;
 
 /** The day the Android privacy policy's text last changed: its sitemap date. Change it with the text */
-export const PRIVACY_UPDATED = "2026-10-27";
+export const ANDROID_PRIVACY_UPDATED = "2026-11-26";
+
+/** The day the iPhone, iPad and Mac privacy policy's text last changed: its sitemap date. Change it with the text */
+export const APPLE_PRIVACY_UPDATED = "2026-11-26";
+
+/** The day the website's own privacy policy (/privacy) last changed: its sitemap date. Change it with the text */
+export const SITE_PRIVACY_UPDATED = "2026-11-26";
+
+/** The day the licences page (/licenses) last changed: its sitemap date. Change it with THIRD_PARTY_NOTICES.md */
+export const LICENSES_UPDATED = "2026-11-26";
 
 /** A JSON-LD script body, with < escaped so no string in it can close the script tag */
 export function jsonLd(data: Record<string, unknown>) {

@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { SITE_COLOR, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
-import { Analytics } from "@vercel/analytics/next";
 import { ServiceWorker } from "@/components/ServiceWorker";
+import { SiteAnalytics } from "@/components/SiteAnalytics";
+import { CONSOLE_CREDIT } from "@/lib/console-credit";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -42,6 +43,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
+      <head>
+        {/* Who made MANUS, in the browser's console (lib/console-credit.ts) */}
+        <script dangerouslySetInnerHTML={{ __html: CONSOLE_CREDIT }} />
+      </head>
       <body>
         <noscript>
           <p className="noscript-note">
@@ -51,9 +56,9 @@ export default function RootLayout({
         {children}
         <ServiceWorker />
         {/* Vercel Web Analytics, with no cookies: page views, and the steps of play that lib/events.ts counts
-            as page views of their own. Only Vercel serves /_vercel/insights, so on a local `next start`
-            its script 404s */}
-        <Analytics />
+            as page views of their own, on every page but the apps' privacy policies. Only Vercel serves
+            /_vercel/insights, so on a local `next start` its script 404s */}
+        <SiteAnalytics />
       </body>
     </html>
   );

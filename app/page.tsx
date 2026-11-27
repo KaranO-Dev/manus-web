@@ -31,7 +31,7 @@ import {
 } from "@/lib/gestures";
 import { SHADER_LOOKS, type ShaderLookId } from "@/lib/shader";
 import { count } from "@/lib/events";
-import { isTypingTarget } from "@/lib/keys";
+import { followFocusModality, isTypingTarget, modalOpen, pressesFocusedControl, SHORTCUTS_KEY, shortcutsOn } from "@/lib/keys";
 import { useModalFocus } from "@/lib/modal-focus";
 import { FitLine } from "@/components/FitLine";
 import { StageCanvas, type TelemetryState } from "@/components/StageCanvas";
@@ -652,6 +652,30 @@ export default function ManusInstrumentPage() {
   const setlistIndexRef = useRef(0); // the same index, for handleTelemetry, which runs outside React's render
   const [bourdonDrone, setBourdonDrone] = useState<boolean>(false);
   const [codexOpen, setCodexOpen] = useState<boolean>(false);
+  // The keyboard shortcuts switch, in the guide. lib/keys.ts reads it from the page's root, set here
+  const [shortcuts, setShortcuts] = useState(true);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one read of browser storage after hydration
+      if (window.localStorage.getItem(SHORTCUTS_KEY) === "off") setShortcuts(false);
+    } catch {
+      /* storage blocked: keep the default */
+    }
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.shortcuts = shortcuts ? "on" : "off";
+  }, [shortcuts]);
+  const toggleShortcuts = useCallback(() => {
+    const next = !shortcuts;
+    audioEngine.playSwitchCue(next);
+    setShortcuts(next);
+    try {
+      if (next) window.localStorage.removeItem(SHORTCUTS_KEY);
+      else window.localStorage.setItem(SHORTCUTS_KEY, "off");
+    } catch {
+      /* storage blocked or full: the choice isn't kept for the next visit */
+    }
+  }, [shortcuts]);
   const [synthParams, setSynthParams] = useState<SynthParams>({
     attackNorm: 0.08,
     releaseNorm: 0.55,
@@ -1011,6 +1035,9 @@ export default function ManusInstrumentPage() {
   }, [clipRecording]);
 
   const guideRef = useModalFocus<HTMLDivElement>(codexOpen);
+  // The score card opens by itself when a song ends: focus goes to the card, not to a button a key already
+  // held down would press, and back when it closes
+  const recapRef = useModalFocus<HTMLDivElement>(recap !== null, true);
   const bankVoices = VOICES.filter((v) => v.bank === voiceBank);
 
   // The key handler reads the latest handlers from here, so its listeners are added once, not on every render
@@ -1058,18 +1085,26 @@ export default function ManusInstrumentPage() {
       const st = keyActions.current;
       if (!st || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
-      // ? and / are the symbols themselves, so they stay on e.key
-      if (e.key === "?" || e.key === "/") {
-        e.preventDefault();
-        setCodexOpen((prev) => !prev);
-        return;
-      }
-      if (e.code === "Escape" && st.codexOpen) {
-        setCodexOpen(false);
-        return;
-      }
+      // Escape closes the guide, or else the score card, with the shortcuts on or off
       if (e.code === "Escape") {
-        setRecap(null);
+        if (st.codexOpen) setCodexOpen(false);
+        else setRecap(null);
+        return;
+      }
+      if (!shortcutsOn() || pressesFocusedControl(e)) return;
+      // ? and / are the symbols themselves, so they stay on e.key
+      const guideKey = e.key === "?" || e.key === "/";
+      // Over an open dialog only ? does anything, and only to close the guide
+      if (modalOpen()) {
+        if (guideKey && st.codexOpen) {
+          e.preventDefault();
+          setCodexOpen(false);
+        }
+        return;
+      }
+      if (guideKey) {
+        e.preventDefault();
+        setCodexOpen(true);
         return;
       }
 
@@ -1102,7 +1137,8 @@ export default function ManusInstrumentPage() {
         audioEngine.playMechanicalClick(1300);
         setVoiceBank((prev) => (prev === "A" ? "B" : "A"));
       } else if (code === "Space") {
-        // preventDefault also keeps Space from pressing a toolbar button that still has focus from a click
+        // preventDefault also keeps Space from pressing a button that still has focus from a click; one reached
+        // with Tab was let through above
         e.preventDefault();
         st.handlers.drone();
       } else if (code === "KeyR") {
@@ -1138,12 +1174,14 @@ export default function ManusInstrumentPage() {
       audioEngine.setStutterFreeze(false);
     }
 
+    const stopFollowing = followFocusModality();
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     // The display is drawn on the server, so it shows before the page listens for keys; the browser tests wait for this
     document.documentElement.dataset.keys = "on";
     return () => {
+      stopFollowing();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
@@ -1591,6 +1629,21 @@ export default function ManusInstrumentPage() {
               <h3 id="codex-keys-title" className="codex-card-head">
                 KEYS
               </h3>
+              <button
+                type="button"
+                className="codex-keys-switch"
+                aria-pressed={shortcuts}
+                aria-describedby="codex-keys-note"
+                onClick={toggleShortcuts}
+              >
+                <span className="lamp" data-lit={shortcuts ? "true" : "false"} aria-hidden="true" />
+                KEYBOARD SHORTCUTS
+                <span aria-hidden="true">{shortcuts ? "ON" : "OFF"}</span>
+              </button>
+              <p id="codex-keys-note" className="codex-keys-note">
+                Turn them off if single keys get in the way of a screen reader or speech input. Escape still closes
+                this guide.
+              </p>
               <ul>
                 {GUIDE_KEYS.map(([key, name]) => (
                   <li key={key}>
@@ -1839,7 +1892,7 @@ export default function ManusInstrumentPage() {
         </div>
 
         <div className="topbar-legend">
-          {/* Both open a new tab, so the sound, loops and camera keep running here */}
+          {/* The pages open in a new tab and the email in the mail app, so the sound, loops and camera keep running here */}
           <span className="topbar-links">
             <a
               className="topbar-credit"
@@ -1858,9 +1911,20 @@ export default function ManusInstrumentPage() {
             >
               Read how it was made
             </a>
+            <span className="topbar-support-sep" aria-hidden="true"> · </span>
+            <a className="topbar-credit topbar-support" href="mailto:hello@karano.me">
+              Support: hello@karano.me
+            </a>
           </span>
           <p className="topbar-privacy">
-            Camera frames stay on this device.
+            Camera frames stay on this device.{" "}
+            <a className="topbar-credit" href="/privacy" target="_blank" rel="noopener">
+              Privacy
+            </a>
+            <span aria-hidden="true"> · </span>
+            <a className="topbar-credit" href="/licenses" target="_blank" rel="noopener">
+              Licences
+            </a>
           </p>
         </div>
       </header>
@@ -2011,6 +2075,8 @@ export default function ManusInstrumentPage() {
                 SYNTH OLED // {currentVoiceSpec.roman} ·{" "}
                 {currentVoiceSpec.latin} · CHORD [
                 {CHORD_ROOTS[telemetry.chordRootIdx].roman}]
+                {/* The engine shows nowhere on screen, so its name is said with the button's */}
+                <span className="visually-hidden">, sound engine: {engineMode}</span>
               </button>
               <span>{telemetry.lastFreqHz.toFixed(1)} HZ</span>
             </div>
@@ -2164,11 +2230,12 @@ export default function ManusInstrumentPage() {
           <div className="module-well">
             <div className="well-head">
               <span>STUDIO SYNTHESIS VOICES (12)</span>
-              <div className="bank-switch">
+              <div className="bank-switch" role="group" aria-label="Voice bank">
                 <button
                   type="button"
                   className="bank-pill"
                   data-active={voiceBank === "A"}
+                  aria-pressed={voiceBank === "A"}
                   onClick={() => {
                     audioEngine.playMechanicalClick(1300);
                     setVoiceBank("A");
@@ -2182,6 +2249,7 @@ export default function ManusInstrumentPage() {
                   type="button"
                   className="bank-pill"
                   data-active={voiceBank === "B"}
+                  aria-pressed={voiceBank === "B"}
                   onClick={() => {
                     audioEngine.playMechanicalClick(1300);
                     setVoiceBank("B");
@@ -2193,13 +2261,14 @@ export default function ManusInstrumentPage() {
                 </button>
               </div>
             </div>
-            <div className="key-grid-6">
+            <div className="key-grid-6" role="group" aria-label={`Voices, bank ${voiceBank}`}>
               {bankVoices.map((v) => (
                 <button
                   key={v.id}
                   type="button"
                   className="te-key"
                   data-selected={voice === v.id}
+                  aria-pressed={voice === v.id}
                   onClick={() => {
                     audioEngine.playMechanicalClick(1350);
                     setVoice(v.id);
@@ -2270,13 +2339,14 @@ export default function ManusInstrumentPage() {
                   }
                 />
               </div>
-              <div className="optic-row" aria-label="Mirror optics">
+              <div className="optic-row" role="group" aria-label="Mirror optics">
                 {SHADER_LOOKS.map((sLook) => (
                   <button
                     key={sLook.id}
                     type="button"
                     className="te-key"
                     data-selected={look === sLook.id}
+                    aria-pressed={look === sLook.id}
                     onClick={() => {
                       audioEngine.playMechanicalClick(1040);
                       setLook(sLook.id);
@@ -2300,13 +2370,14 @@ export default function ManusInstrumentPage() {
                   </button>
                 ))}
               </div>
-              <div className="key-grid-4">
+              <div className="key-grid-4" role="group" aria-label="Scale">
                 {MODES.map((m) => (
                   <button
                     key={m.id}
                     type="button"
                     className="te-key"
                     data-selected={mode === m.id}
+                    aria-pressed={mode === m.id}
                     onClick={() => {
                       audioEngine.playMechanicalClick(1180);
                       setMode(m.id);
@@ -2324,16 +2395,19 @@ export default function ManusInstrumentPage() {
           ) : (
             <div className="module-well">
               <div className="well-head">
-                <span>MIRROR OPTICS BEHIND HAND [FX 1–6]</span>
+                <span>
+                  MIRROR OPTICS BEHIND HAND <span className="nowrap">[FX 1–6]</span>
+                </span>
                 <span>TOP M2 · 8-TAP GOLDEN BOKEH</span>
               </div>
-              <div className="key-grid-6">
+              <div className="key-grid-6" role="group" aria-label="Mirror optics">
                 {SHADER_LOOKS.map((sLook) => (
                   <button
                     key={sLook.id}
                     type="button"
                     className="te-key"
                     data-selected={look === sLook.id}
+                    aria-pressed={look === sLook.id}
                     onClick={() => {
                       audioEngine.playMechanicalClick(1040);
                       setLook(sLook.id);
@@ -2402,13 +2476,14 @@ export default function ManusInstrumentPage() {
               </span>
             </div>
 
-            <div className="key-grid-3" style={{ marginBottom: "4px" }}>
+            <div className="key-grid-3" role="group" aria-label="Songs" style={{ marginBottom: "4px" }}>
               {RHYTHMS.filter((r) => isBeamSong(r.id)).map((r) => (
                 <button
                   key={r.id}
                   type="button"
                   className="te-key"
                   data-selected={rhythm === r.id}
+                  aria-pressed={rhythm === r.id}
                   onClick={() => {
                     audioEngine.playMechanicalClick(900);
                     if (rhythm === r.id) {
@@ -2430,13 +2505,14 @@ export default function ManusInstrumentPage() {
               ))}
             </div>
 
-            <div className="key-grid-4" style={{ marginBottom: "4px" }}>
+            <div className="key-grid-4" role="group" aria-label="Riffs" style={{ marginBottom: "4px" }}>
               {RHYTHMS.filter((r) => !isBeamSong(r.id)).map((r) => (
                 <button
                   key={r.id}
                   type="button"
                   className="te-key"
                   data-selected={rhythm === r.id}
+                  aria-pressed={rhythm === r.id}
                   onClick={() => {
                     const next: RhythmId = rhythm === r.id ? "off" : r.id;
                     audioEngine.playMechanicalClick(980);
@@ -2464,48 +2540,51 @@ export default function ManusInstrumentPage() {
                 This song is 32 notes, one per beat. Pinch each gem on the white line.
               </p>
             ) : uiMode === "expert" ? (
-              <div
-                className="step-seq-grid"
-                aria-label="16-Step Beam Sequencer"
-              >
-                {activeSequenceSteps.map((beamIdx, sIdx) => (
-                  <button
-                    key={sIdx}
-                    type="button"
-                    className="step-cell"
-                    data-playhead={
-                      rhythm !== "off" && telemetry.activeStepIndex === sIdx
-                    }
-                    title={`Step ${sIdx + 1}: Plays Beam #${
-                      beamIdx + 1
-                    } (Click to change beam)`}
-                    onClick={() => {
-                      const targetSeq =
-                        rhythm === "off" ? "saltarello" : rhythm;
-                      const nextBeam = (beamIdx + 1) % 8;
-                      audioEngine.setSequenceStepBeam(
-                        targetSeq,
-                        sIdx,
-                        nextBeam
-                      );
-                      setSeqStepsVersion((v) => v + 1);
-                      const hand: HandSide = nextBeam < 4 ? "left" : "right";
-                      const finger = (nextBeam % 4) as FingerIndex;
-                      externalTriggerRef.current?.(hand, finger);
-                    }}
-                  >
-                    <span>#{beamIdx + 1}</span>
-                  </button>
-                ))}
+              <div className="step-seq-wrap">
+                <div className="step-seq-grid" role="group" aria-label="16-Step Beam Sequencer">
+                  {activeSequenceSteps.map((beamIdx, sIdx) => (
+                    <button
+                      key={sIdx}
+                      type="button"
+                      className="step-cell"
+                      data-playhead={
+                        rhythm !== "off" && telemetry.activeStepIndex === sIdx
+                      }
+                      // Named by step, with its beam as the key shows it; the playing step is the current one
+                      aria-label={`Step ${sIdx + 1}, beam #${beamIdx + 1}`}
+                      aria-current={rhythm !== "off" && telemetry.activeStepIndex === sIdx ? "step" : undefined}
+                      title={`Step ${sIdx + 1}: Plays Beam #${
+                        beamIdx + 1
+                      } (Click to change beam)`}
+                      onClick={() => {
+                        const targetSeq =
+                          rhythm === "off" ? "saltarello" : rhythm;
+                        const nextBeam = (beamIdx + 1) % 8;
+                        audioEngine.setSequenceStepBeam(
+                          targetSeq,
+                          sIdx,
+                          nextBeam
+                        );
+                        setSeqStepsVersion((v) => v + 1);
+                        const hand: HandSide = nextBeam < 4 ? "left" : "right";
+                        const finger = (nextBeam % 4) as FingerIndex;
+                        externalTriggerRef.current?.(hand, finger);
+                      }}
+                    >
+                      <span>#{beamIdx + 1}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
-              <div className="key-grid-4">
+              <div className="key-grid-4" role="group" aria-label="Chords">
                 {CHORD_ROOTS.map((c) => (
                   <button
                     key={c.index}
                     type="button"
                     className="te-key"
                     data-selected={telemetry.chordRootIdx === c.index}
+                    aria-pressed={telemetry.chordRootIdx === c.index}
                     onClick={() => {
                       audioEngine.playMechanicalClick(1140);
                       audioEngine.setChordRootIndex(c.index);
@@ -2720,8 +2799,11 @@ export default function ManusInstrumentPage() {
       {recap ? (
         /* The score recap reuses the first-visit lesson's card: a dark readout on top, one lamp per beat beside the score, and the console's buttons */
         <div
+          ref={recapRef}
           className="lesson recap"
           role="dialog"
+          aria-modal="true"
+          tabIndex={-1}
           aria-labelledby="recap-title"
           aria-describedby="recap-body"
         >

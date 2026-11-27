@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+
+/** The release being tested, as humans.txt and the console credit name it */
+const VERSION: string = JSON.parse(readFileSync("package.json", "utf8")).version;
 
 /*
   Browser checks of the first-visit lesson, the toolbar keys, the song score card, the theremin switch, the E4
@@ -20,6 +24,9 @@ async function open(page: Page) {
   // The display is drawn on the server and shows before the page listens for keys
   await expect(page.locator("html[data-keys=on]")).toBeAttached();
 }
+
+// With WebGL in software the page can be busy for a few seconds after the first key starts the sound
+const SLOW = 15_000;
 
 const theremin = (page: Page) => page.locator('.ctrl-btn[aria-pressed]', { hasText: "THEREMIN" });
 const e1 = (page: Page) => page.getByRole("slider", { name: /^E1 THEREMIN/ });
@@ -109,6 +116,8 @@ test("stopping a song opens its score card, and Replay misses plays that song ag
 
   const card = page.getByRole("dialog", { name: /^\d{6}$/ });
   await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute("aria-modal", "true");
+  await expect.poll(() => card.evaluate((d) => d.contains(document.activeElement))).toBe(true);
   await expect(card.locator(".lesson-head")).toContainText("Field Song");
   // all 32 beats of the song, not the first 16
   await expect(card.locator(".recap-lamps span")).toHaveCount(32);
@@ -173,6 +182,18 @@ test("the page loads with no errors", async ({ page, baseURL }) => {
   await open(page);
   await page.waitForTimeout(1500);
   expect(errors).toEqual([]);
+});
+
+test("the console shows a support email, the contact the App Store's Support URL points to", async ({ page }) => {
+  for (const size of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
+    await page.setViewportSize(size);
+    await open(page);
+    const support = page.getByRole("link", { name: "Support: hello@karano.me" });
+    await expect(support).toBeVisible();
+    await expect(support).toHaveAttribute("href", "mailto:hello@karano.me");
+    // It stays inside the page, with no sideways scroll
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
 });
 
 test("hand tracking downloads only when the camera is turned on", async ({ page }) => {
@@ -352,9 +373,11 @@ test("search engines and language models get what they need", async ({ page, req
   expect(ld.author["@id"]).toBe("https://karano.me/#person");
   expect(ld.offers.price).toBe("0");
 
-  // Every page in the sitemap says when it last changed
+  // Every page in the sitemap says when it last changed: the home page, the two apps' privacy policies, the site's, and the licences
   const sitemap = await (await request.get("/sitemap.xml")).text();
-  expect(sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}/g)).toHaveLength(2);
+  const pages = sitemap.match(/<loc>/g) ?? [];
+  expect(pages).toHaveLength(5);
+  expect(sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}/g)).toHaveLength(pages.length);
 });
 
 test("crawlers that gather AI training data are turned away, and search is not", async ({ request }) => {
@@ -368,6 +391,37 @@ test("crawlers that gather AI training data are turned away, and search is not",
   const tdmrep = await request.get("/.well-known/tdmrep.json");
   expect(tdmrep.status()).toBe(200);
   expect(await tdmrep.json()).toEqual([{ location: "/*", "tdm-reservation": 1 }]);
+});
+
+test("the Apple apps' privacy policy has its own page, indexed and in the sitemap", async ({ page, request }) => {
+  expect(await (await request.get("/sitemap.xml")).text()).toContain("https://manus.karano.me/apple/privacy");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  const response = await page.goto("/apple/privacy");
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveTitle("MANUS for iPhone, iPad and Mac: privacy policy");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://manus.karano.me/apple/privacy");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MANUS privacy policy");
+  const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
+  expect(ld["@type"]).toBe("WebPage");
+  expect(ld.about["@id"]).toBe("https://manus.karano.me/#app");
+  // MANUS makes no network connections: the hand tracker's built-in report to Google is blocked before it connects
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /makes no network connections/);
+  const short = page.locator("section").filter({ has: page.getByRole("heading", { name: "The short version" }) });
+  await expect(short).toContainText("MANUS blocks it before it can connect, so nothing is sent.");
+  await expect(page.getByRole("heading", { name: /report from the hand tracker/ })).toHaveCount(0);
+  const links = page.locator("section").filter({ has: page.getByRole("heading", { name: "Links" }) });
+  await expect(links).toContainText("MANUS asks a grown-up to answer a multiplication question");
+  // It points to the Android policy, and the contact is the same
+  await expect(page.getByRole("link", { name: "its own policy" })).toHaveAttribute("href", "/android/privacy");
+  await expect(page.getByRole("link", { name: "privacy@karano.me" })).toHaveAttribute("href", "mailto:privacy@karano.me");
+
+  const contact = page.getByRole("heading", { name: "Contact" });
+  await contact.scrollIntoViewIfNeeded();
+  await expect(contact).toBeInViewport();
+  const box = await page.locator(".policy").evaluate((el) => [el.scrollWidth, el.clientWidth]);
+  expect(box[0]).toBeLessThanOrEqual(box[1]);
 });
 
 test("the Android app's privacy policy has its own page, indexed and in the sitemap", async ({ page, request }) => {
@@ -384,6 +438,12 @@ test("the Android app's privacy policy has its own page, indexed and in the site
   const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
   expect(ld["@type"]).toBe("WebPage");
   expect(ld.about["@id"]).toBe("https://manus.karano.me/#app");
+  expect(ld.dateModified).toBe("2026-11-26");
+  // The text of MANUS for Android 1.2.3: its date, and the grown-up's question before the credit line's two links
+  await expect(page.locator(".policy-effective")).toContainText("Effective 26 November 2026.");
+  const links = page.locator("section").filter({ has: page.getByRole("heading", { name: "Links" }) });
+  await expect(links).toContainText('"Read how it was made" opens karano.me/work/manus');
+  await expect(links).toContainText("MANUS asks a grown-up to answer a multiplication question");
   await expect(page.getByRole("link", { name: "privacy@karano.me" })).toHaveAttribute("href", "mailto:privacy@karano.me");
 
   // The console locks the page, so the policy scrolls in its own box, all the way down and never sideways
@@ -392,4 +452,208 @@ test("the Android app's privacy policy has its own page, indexed and in the site
   await expect(contact).toBeInViewport();
   const box = await page.locator(".policy").evaluate((el) => [el.scrollWidth, el.clientWidth]);
   expect(box[0]).toBeLessThanOrEqual(box[1]);
+});
+
+test("selected keys say so: one voice at a time, the bank, and the steps with the playing one marked", async ({ page }) => {
+  await open(page);
+  const voices = page.getByRole("group", { name: /Voices, bank A/ });
+  await expect(voices.locator('button[aria-pressed="true"]')).toHaveCount(1);
+  const other = voices.getByRole("button").nth(0);
+  await expect(other).toHaveAttribute("aria-pressed", "false");
+  await other.click();
+  await expect(other).toHaveAttribute("aria-pressed", "true");
+  await expect(voices.locator('button[aria-pressed="true"]')).toHaveCount(1);
+
+  const bank = page.getByRole("group", { name: "Voice bank" });
+  await expect(bank.locator("button[aria-pressed]")).not.toHaveCount(0);
+  await expect(bank.locator('button[aria-pressed="true"]')).toHaveCount(1);
+
+  await page.keyboard.press("x");
+  await expect(page.getByRole("tab", { name: "EXPERT" })).toHaveAttribute("aria-selected", "true");
+  const steps = page.getByRole("group", { name: "16-Step Beam Sequencer" });
+  await expect(steps.getByRole("button")).toHaveCount(16);
+  await expect(steps.getByRole("button", { name: /^Step 1, beam #\d+$/ })).toHaveCount(1);
+
+  // a riff plays: exactly one step is the current one
+  await page.keyboard.press("p");
+  await expect.poll(() => steps.locator('[aria-current="step"]').count(), { timeout: 15_000 }).toBe(1);
+});
+
+for (const [width, height] of [
+  [375, 812],
+  [1440, 900],
+] as const) {
+  test(`every step key is at least 24 px square at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    await page.keyboard.press("x");
+    const cells = page.locator(".step-cell");
+    await expect(cells).toHaveCount(16);
+    await cells.first().scrollIntoViewIfNeeded();
+    const boxes = [];
+    for (let i = 0; i < 16; i++) boxes.push((await cells.nth(i).boundingBox())!);
+    for (const [i, b] of boxes.entries()) {
+      expect(b.width, `step ${i + 1} width`).toBeGreaterThanOrEqual(24);
+      expect(b.height, `step ${i + 1} height`).toBeGreaterThanOrEqual(24);
+    }
+    if (width === 375) {
+      // two rows of eight
+      const rows = new Set(boxes.map((b) => Math.round(b.y)));
+      expect(rows.size).toBe(2);
+      for (const y of rows) expect(boxes.filter((b) => Math.round(b.y) === y)).toHaveLength(8);
+    }
+  });
+}
+
+test("the site's privacy policy and the licences have their own pages", async ({ page, request }) => {
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  expect(sitemap).toContain("https://manus.karano.me/privacy");
+  expect(sitemap).toContain("https://manus.karano.me/licenses");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  const response = await page.goto("/privacy");
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveTitle("MANUS website: privacy policy");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://manus.karano.me/privacy");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("MANUS privacy policy");
+  await expect(page.locator('.policy a[href="/android/privacy"]').first()).toBeAttached();
+  await expect(page.locator('.policy a[href="/apple/privacy"]').first()).toBeAttached();
+  await expect(page.locator('a[href="mailto:privacy@karano.me"]').first()).toBeAttached();
+  await expect(page.locator(".policy")).toContainText("manus.shortcuts");
+
+  const licences = await page.goto("/licenses");
+  expect(licences?.status()).toBe(200);
+  await expect(page).toHaveTitle("MANUS: third-party licences");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Third-party licences");
+  const blocks = page.locator("pre.policy-licence");
+  await expect(blocks).toHaveCount(4);
+  const texts = await blocks.allTextContents();
+  expect(texts.some((t) => t.includes("Apache License"))).toBe(true);
+  expect(texts.some((t) => t.includes("SIL OPEN FONT LICENSE"))).toBe(true);
+  const box = await page.locator(".policy").evaluate((el) => [el.scrollWidth, el.clientWidth]);
+  expect(box[0]).toBeLessThanOrEqual(box[1]);
+});
+
+test("the console links to the privacy policy and the licences", async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole("link", { name: "Privacy", exact: true })).toHaveAttribute("href", "/privacy");
+  await expect(page.getByRole("link", { name: "Licences", exact: true })).toHaveAttribute("href", "/licenses");
+});
+
+// The script is not served on the apps' own privacy policies, which say "no analytics" about the apps
+test("the analytics script is on the site's pages and not on the apps' privacy policies", async ({ page }) => {
+  const tag = page.locator('script[data-sdkn^="@vercel/analytics"]');
+  await page.goto("/privacy");
+  await expect(tag).toHaveCount(1, { timeout: 15_000 });
+  for (const path of ["/android/privacy", "/apple/privacy"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(tag, path).toHaveCount(0);
+  }
+});
+
+test("the sound is stopped under the page: a pill says so, and its button turns it back on", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __ctxs: AudioContext[]; AudioContext: typeof AudioContext };
+    w.__ctxs = [];
+    const Real = w.AudioContext;
+    w.AudioContext = class extends Real {
+      constructor(...args: ConstructorParameters<typeof AudioContext>) {
+        super(...args);
+        w.__ctxs.push(this);
+      }
+    } as typeof AudioContext;
+  });
+  await open(page);
+  await page.keyboard.press("a");
+  const state = () => page.evaluate(() => (window as unknown as { __ctxs: AudioContext[] }).__ctxs[0]?.state);
+  await expect.poll(state, { timeout: SLOW }).toBe("running");
+  await page.evaluate(() => (window as unknown as { __ctxs: AudioContext[] }).__ctxs[0].suspend());
+
+  const pill = page.getByRole("status").filter({ hasText: "The sound is off." });
+  await expect(pill).toBeVisible({ timeout: SLOW });
+  await pill.getByRole("button", { name: "TAP TO TURN IT ON" }).click();
+  await expect.poll(state, { timeout: SLOW }).toBe("running");
+  await expect(pill).toHaveCount(0);
+});
+
+test("samples load on demand: a first note fetches a handful, not all of them", async ({ page }) => {
+  const samples: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/samples/surge/")) samples.push(r.url());
+  });
+  await open(page);
+  await page.keyboard.press("a");
+  await page.waitForTimeout(2000);
+  expect(samples.length).toBeLessThanOrEqual(6);
+});
+
+test("an address with no page answers 404 and leads back to the console", async ({ page }) => {
+  const response = await page.goto("/no-such-page");
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle("Not found | MANUS");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not found");
+  await expect(page.getByRole("link", { name: "Back to MANUS" })).toHaveAttribute("href", "/");
+});
+
+test("humans.txt names who made it, and security.txt says where to report a problem", async ({ request }) => {
+  const humans = await request.get("/humans.txt");
+  expect(humans.status()).toBe(200);
+  expect(humans.headers()["content-type"]).toContain("text/plain");
+  const text = await humans.text();
+  expect(text).toContain("Karan Oroumchi");
+  expect(text).toContain(VERSION);
+
+  const security = await request.get("/.well-known/security.txt");
+  expect(security.status()).toBe(200);
+  expect(security.headers()["content-type"]).toContain("text/plain");
+  const body = await security.text();
+  expect(body).toContain("Contact: mailto:hello@karano.me");
+  expect(body).toMatch(/^Expires: .+/m);
+});
+
+test("the browser's console starts with the credit, logged and not as a warning or an error", async ({ page }) => {
+  const messages: { type: string; text: string }[] = [];
+  page.on("console", (m) => messages.push({ type: m.type(), text: m.text() }));
+  await open(page);
+  expect(messages.length).toBeGreaterThan(0);
+  expect(messages[0].type).toBe("log");
+  expect(messages[0].text).toContain(`MANUS ${VERSION}`);
+  expect(messages[0].text).toContain("humans.txt");
+});
+
+// White labels sit on these two fills, the same as the apps': the orange is #d42a1e and the blue #1f63d6
+test("an active toolbar key and the active mode tab use the fills white text reads on", async ({ page }) => {
+  await open(page);
+  const key = page.locator('.topbar-actions .ctrl-btn[data-active="true"]').first();
+  await expect(key).toBeVisible();
+  await expect.poll(() => key.evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(212, 42, 30)");
+  const tab = page.locator('.mode-tab[data-active="true"]').first();
+  await expect.poll(() => tab.evaluate((b) => getComputedStyle(b).backgroundColor)).toBe("rgb(31, 99, 214)");
+});
+
+for (const [width, height] of [
+  [1440, 900],
+  [375, 812],
+] as const) {
+  test(`the legend's links are at least 24 px tall at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    const links = page.locator(".topbar-credit");
+    expect(await links.count()).toBeGreaterThan(0);
+    for (let i = 0; i < (await links.count()); i++) {
+      const b = (await links.nth(i).boundingBox())!;
+      expect(b.height, await links.nth(i).innerText()).toBeGreaterThanOrEqual(24);
+    }
+  });
+}
+
+test("the optics header keeps [FX 1–6] on one line at 375 px", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page);
+  const span = page.locator("span.nowrap", { hasText: "[FX 1–6]" }).first();
+  await expect(span).toBeAttached();
+  expect(await span.evaluate((s) => s.getClientRects().length)).toBe(1);
 });

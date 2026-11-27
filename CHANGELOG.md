@@ -4,6 +4,124 @@ All notable changes to MANUS are documented in this file.
 
 ---
 
+## [6.7.3] — 2026-11-26
+
+### Changed
+- The fills under white labels match the apps: the vermilion is #d42a1e and the blue #1f63d6, for 5.06:1 and 5.51:1 (they were #d92b20 and #1f66d1). That covers the lit toolbar buttons and pads, the SIMPLE and EXPERT tabs, the guide's CLOSE and TRY buttons and the badges. The beams, lamps, rails and the stage keep their colours.
+
+### Tests
+- The fill test checks the new colours.
+
+---
+
+## [6.7.2] — 2026-11-26
+
+### Changed
+- The iPhone, iPad and Mac privacy policy has its final wording. MANUS 1.0.0 never went public, and 1.0.1 blocks the usage report that Google's hand-tracking library has built in before it can connect, so the section about version 1.0.0's report is gone. The short version says again that MANUS makes no network connections, and adds that the report is blocked. The Links section names the grown-up's multiplication question before the credit line's two links open, as the Android policy does. The page's description for search and sharing says again that MANUS makes no network connections and collects no data.
+
+### Tests
+- The Apple policy's test checks the no-connections description, the blocked report in the short version and the grown-up's question, and that the 1.0.0 report section is gone.
+
+---
+
+## [6.7.1] — 2026-11-26
+
+### Changed
+- The Android privacy policy is dated 26 November 2026 and its Links section matches MANUS for Android 1.2.3: the credit line has two links, karano.me and karano.me/work/manus, and a grown-up answers a multiplication question before either one opens. The sitemap date moves with it.
+
+### Tests
+- The Android policy's test checks the new date and that the Links section names the grown-up's question.
+- The humans.txt and console credit tests read the version from package.json instead of naming one release.
+
+---
+
+## [6.7.0] — 2026-11-26
+
+### Added
+- A privacy policy for the website, at /privacy, linked on the console beside "Camera frames stay on this device." It says what Vercel Web Analytics records (no cookies, page views and the seven steps of play, a visitor hash thrown away after 24 hours), names each setting kept in the browser's local storage, says what the service worker keeps for playing offline, and repeats that camera frames are read in the browser and never sent.
+- A licences page, at /licenses, linked beside it: the hand tracker's runtime and model under the Apache License 2.0 and the three fonts under the SIL Open Font License 1.1, each with its full text.
+- A switch in the guide that turns the keyboard shortcuts off, for screen reader, switch and speech-input users, whose keys and spoken letters would otherwise play notes or clear the tape. With it off, Escape still closes a dialog and the keycaps on the buttons hide. The choice is kept for the next visit.
+- "The sound is off." on the stage, with a button that turns it on, while the sound has stopped under the page or never started.
+- A page of its own for addresses that don't exist, on the policy pages' sheet with a link back to the console, instead of Next's plain white 404.
+- /humans.txt and /.well-known/security.txt, as karano.me has, and the same credit in the browser's console: the KO tile, then who made MANUS and where the credits are.
+
+### Changed
+- Space presses a button reached with Tab, as it does on any page, instead of holding the drone. After a mouse click on a button, Space is still the drone.
+- While the guide, the lesson or the score card is open, no shortcut works behind it. Escape closes it, and ? closes the guide.
+- The score card takes focus when a song ends and gives it back when it closes, as the guide and the lesson do.
+- Screen readers hear which voice, bank, look, scale, song, riff and chord is on. Each set of keys is a named group, and the readout's button names the sound engine. The sequencer's steps are named by step and beam ("Step 3, beam #5"), and the playing step is marked as the current one.
+- Where sixteen steps would be under 24 pixels wide, on a phone or in a narrow rack, they take two rows of eight.
+- Samples load as they're needed: the drone, the active voice and the playing riff's stem first, and the other voices and stems when they're picked or, at low priority, a few seconds later. The first tap on the camera no longer asks for 53 files at once beside the hand tracker's 19 MB.
+- The two apps' privacy policies don't load Vercel Web Analytics and aren't counted, so their "no analytics" holds for the pages too.
+- White labels on the blue and the vermilion (an active toolbar button or key, the SIMPLE and EXPERT tabs, the guide's CLOSE, the badges) sit on deeper fills, #1f66d1 and #d92b20, for 5.4:1 and 4.9:1. The beams and lamps keep their colours.
+- The credit and support links on the console are 24 pixels tall to tap, with the line where it was.
+- The stage's shader is built off the page's thread where the browser can (KHR_parallel_shader_compile), so the first visit no longer stalls for about 380 ms while it compiles.
+- On a phone, the optics header keeps "[FX 1–6]" in one piece.
+
+### Fixed
+- In a background tab or a minimised window the camera stayed on, light and all. It now stops there and opens again when MANUS is back in view.
+- After a call, Siri or an alarm, the sound could stay off until a reload. iOS leaves the audio "interrupted", and MANUS resumed it only from "suspended". It now asks for the sound back whenever it isn't running: when the page shows again and at the next tap or key.
+- Hand tracking that failed to load, often from a connection dropped during its download, stayed failed until a reload. TRY AGAIN on the alert, or turning the camera off and on, now loads it again.
+- A sample that failed to load left its voice on the synth for the rest of the visit. The next note that needs it asks for it again, waiting 2 seconds after the first failure and longer after each one, up to a minute.
+
+### Tests
+- The keyboard shortcuts switch: off, a play key and ? do nothing and the keycaps hide, Escape still closes the guide, and it's kept after a reload. Space presses a key reached with Tab and leaves the drone alone; after a mouse click it's still the drone, and nothing plays behind the open guide.
+- The score card is modal and has the focus. One voice and one bank are pressed at a time, the steps are named by step and beam, and one step is current while a riff plays.
+- Every step is at least 24 pixels square at 375 and at 1440 wide, in two rows of eight on the phone. The legend's links are 24 pixels tall, and [FX 1–6] stays on one line at 375.
+- The camera's tracks end in a hidden tab and a live one comes back with it. A model that fails to download shows the alert, and TRY AGAIN loads hand tracking.
+- A suspended sound shows the pill, and its button brings the sound back. The first note asks for at most six samples.
+- /privacy and /licenses, the console's links to them, analytics on the site's pages and not on the apps' policies, the 404 page, humans.txt, security.txt, the console credit, and the fills under white labels. The sitemap test counts five pages.
+
+---
+
+## [6.6.5] — 2026-11-26
+
+### Changed
+- The Apple privacy policy says that MANUS 1.0.0 on iPhone and iPad sends Google a short report from its hand-tracking library, MediaPipe, about a minute after tracking starts and at least once each time the app opens: what the library ran and how it performed, the operating system and the app's name and version, about 2 KB, from the device's IP address, with no camera pictures and nothing about the player. A section of its own says what's in it and links Google's privacy policy. MediaPipe has no setting to turn it off, so version 1.0.1 blocks it. On the Mac the app sandbox allows no network connections, so nothing is sent from a Mac. The policy's date is 26 November.
+- Its Links section names both links on the console's credit line, karano.me and karano.me/work/manus.
+
+### Tests
+- The Apple privacy policy test checks the report's section and the link to Google's policy.
+
+---
+
+## [6.6.4] — 2026-11-17
+
+### Added
+- A support line on the console, beside the credit (on a phone, on a line of its own): hello@karano.me. The App Store's Support URL for MANUS on iPhone, iPad and Mac points to manus.karano.me, and App Review wants a way to get in touch there.
+
+### Tests
+- The support email shows, opens the mail app, and keeps the page from scrolling sideways on a desktop and a phone.
+
+---
+
+## [6.6.3] — 2026-11-17
+
+### Changed
+- The Apple privacy policy says which camera MANUS uses on an iPhone Duo: the front one, except while SQUEEZE is open, when it uses the camera on the back so the people facing you can play the beams.
+
+---
+
+## [6.6.2] — 2026-11-17
+
+### Changed
+- Next.js 16.4.6, from 16.4.2. It fixes a security advisory (GHSA-mfr8-8qww-v76h) about functions cached with 'use cache' and called through unstable_cache, which MANUS doesn't use, so the app itself was never exposed.
+
+### Tests
+- The sitemap test counts the pages it finds, three since the Apple privacy policy, and checks each has its date. It still expected two.
+
+---
+
+## [6.6.1] — 2026-11-17
+
+### Added
+- The privacy policy for MANUS on iPhone, iPad and Mac, at manus.karano.me/apple/privacy, for the App Store listing. It says what the Android one says, in Apple's terms: no network connections, nothing collected, the camera read on the device, clips saved to Photos or to Movies/MANUS on the Mac, and the safety note at every start. The two policies link to each other.
+
+### Changed
+- The privacy policies' headings wrap in balanced lines.
+
+---
+
 ## [6.6.0] — 2026-11-11
 
 ### Changed

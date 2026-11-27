@@ -49,6 +49,10 @@
   --te-ochre: #f5a623;
   --te-orange: #ff3b2f;
   --te-green: #19c37d;
+  /* The blue and the vermilion as fills under white text, the same as the apps': deep enough for 4.5:1 at the
+     console's 8-10 px (5.51:1 and 5.06:1; the channel colours themselves give 3.8:1 and 3.6:1) */
+  --te-blue-fill: #1f63d6;
+  --te-orange-fill: #d42a1e;
 
   --font-sans: "Mona Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Monaspace Xenon", ui-monospace, SFMono-Regular, monospace;
@@ -83,6 +87,24 @@ button {
   background: none;
   border: none;
   cursor: pointer;
+}
+
+/* A label's bracket that shouldn't break across lines, such as [FX 1–6] */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Words for screen readers only, such as the sound engine's name on the readout's button */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
 }
 
 button:focus-visible,
@@ -167,7 +189,7 @@ button:focus-visible,
   font-size: 9px;
   padding: 2px 6px;
   border-radius: 3px;
-  background: var(--te-orange);
+  background: var(--te-orange-fill);
   color: #ffffff;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -284,8 +306,8 @@ button:focus-visible,
 .topbar-credit {
   color: inherit;
   text-decoration: none;
-  /* a bigger hit area than the 8.5px type, without moving the line or its neighbours */
-  padding: 6px;
+  /* a hit area 24 pixels tall around the 8.5px type (WCAG 2.5.8), without moving the line or its neighbours */
+  padding: 8px 6px;
   margin: 0 -6px;
 }
 
@@ -1060,6 +1082,32 @@ button:focus-visible,
   color: #ffb4a6;
 }
 
+/* An alert's own button: TRY AGAIN, or turning the sound back on. The bar lets taps through to the stage, so
+   this takes them itself */
+.alert-action {
+  flex: none;
+  min-block-size: 24px;
+  margin-left: 4px;
+  padding: 0 9px;
+  border-radius: 3px;
+  background: #eceae4;
+  color: #16161a;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  pointer-events: auto;
+}
+
+@media (pointer: coarse) {
+  .alert-action {
+    min-block-size: 32px;
+  }
+}
+
+.stage-alerts .hud-pill:has(.alert-action) {
+  flex-wrap: wrap;
+}
+
 .stage-alerts {
   display: flex;
   flex-direction: column;
@@ -1247,7 +1295,7 @@ button:focus-visible,
   box-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.3),
     0 0.5px 0 #0a0a0c;
-  background: var(--te-orange);
+  background: var(--te-orange-fill);
   color: #ffffff;
 }
 
@@ -1605,7 +1653,7 @@ button:focus-visible,
 }
 
 .mode-tab[data-active="true"] {
-  background: var(--te-blue);
+  background: var(--te-blue-fill);
   color: #ffffff;
 }
 
@@ -1628,8 +1676,21 @@ button:focus-visible,
   margin-bottom: 4px;
 }
 
+/* The steps' row measures its own width: where sixteen steps would be under 24 pixels wide (a phone, a narrow
+   rack), they take two rows of eight, so each stays at least 24 by 24 (WCAG 2.5.8) */
+.step-seq-wrap {
+  container: steps / inline-size;
+}
+
+@container steps (inline-size < 424px) {
+  .step-seq-grid {
+    grid-template-columns: repeat(8, 1fr);
+  }
+}
+
 .step-cell {
-  height: 24px;
+  min-block-size: 24px;
+  min-inline-size: 24px;
   border-radius: 2.5px;
   background: #18181e;
   border: 1px solid rgba(244, 239, 230, 0.12);
@@ -1912,7 +1973,7 @@ button:focus-visible,
 }
 
 .ctrl-btn[data-active="true"] {
-  background: var(--te-orange);
+  background: var(--te-orange-fill);
   color: #ffffff;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
   transform: translateY(1.5px);
@@ -2171,7 +2232,7 @@ button:focus-visible,
 .codex-close-btn {
   padding: 6px 14px;
   border-radius: 5px;
-  background: var(--te-orange);
+  background: var(--te-orange-fill);
   color: #ffffff;
   font-family: var(--font-mono);
   font-size: 10px;
@@ -2281,6 +2342,45 @@ button:focus-visible,
   text-align: center;
 }
 
+/* The keyboard shortcuts switch: its lamp and word follow aria-pressed, so what shows is what a screen reader hears */
+.codex-keys-switch {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 5px;
+  background: #262630;
+  border: 1px solid #3e3e4c;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.codex-keys-switch[aria-pressed="false"] {
+  color: #b5b1a8;
+}
+
+@media (pointer: coarse) {
+  .codex-keys-switch {
+    min-height: 44px;
+  }
+}
+
+.codex-keys-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #b5b1a8;
+}
+
+/* With the shortcuts off the keycaps stay in place, so no button changes size, but they no longer show */
+html[data-shortcuts="off"] .key-hint {
+  visibility: hidden;
+}
+
 .codex-try-btn {
   width: 100%;
   min-height: 40px;
@@ -2302,7 +2402,7 @@ button:focus-visible,
 }
 
 .codex-try-btn:hover {
-  background: var(--te-blue);
+  background: var(--te-blue-fill);
   border-color: #ffffff;
 }
 
@@ -2418,6 +2518,17 @@ button:focus-visible,
     margin-left: 0;
   }
 
+  /* the support email on a line of its own, with no dot left at the end of the line above; the hit area keeps its
+     6px of padding, and the negative margins keep it from moving the lines (5px apart, as the legend's) */
+  .topbar-support-sep {
+    display: none;
+  }
+
+  .topbar-support {
+    display: table;
+    margin: -1px -6px -6px;
+  }
+
   /* expert mode's six optics take two rows of three, so their names fit */
   .optic-row {
     grid-template-columns: repeat(3, 1fr);
@@ -2442,7 +2553,7 @@ button:focus-visible,
   }
 }
 
-/* Android privacy policy (/android/privacy) */
+/* The apps' privacy policies (/android/privacy, /apple/privacy) */
 
 /* The console never scrolls, so the policy is its own scroll box over the locked page */
 .policy {
@@ -2506,6 +2617,7 @@ body:has(.policy) .noscript-note {
   font-family: var(--font-display);
   font-size: clamp(26px, 6vw, 36px);
   line-height: 1.1;
+  text-wrap: balance;
   letter-spacing: -0.02em;
   font-variation-settings: "wdth" 125, "wght" 840;
 }
@@ -2526,6 +2638,7 @@ body:has(.policy) .noscript-note {
 
 .policy-sheet h2 {
   margin-bottom: 8px;
+  text-wrap: balance;
   font-family: var(--font-display);
   font-size: 19px;
   line-height: 1.25;
@@ -2559,4 +2672,25 @@ body:has(.policy) .noscript-note {
   outline: 2.5px solid var(--te-blue);
   outline-offset: 2px;
   border-radius: 2px;
+}
+
+/* Storage keys and file paths on the policy and licence pages: the console's mono, wrapping rather than widening the sheet */
+.policy-sheet code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+
+/* A licence in full, as its authors wrote it: line breaks kept, long lines wrapped so the page never scrolls sideways */
+.policy-licence {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.45);
+  border: 1px solid var(--alu-seam);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }

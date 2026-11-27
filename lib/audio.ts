@@ -563,8 +563,12 @@ class ManusAudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
 
   private sampleBuffers: Map<string, AudioBuffer> = new Map();
-  private samplesLoading = false;
-  private samplesReady = false;
+  /** Samples on their way, so each is asked for once at a time */
+  private sampleLoads = new Map<string, Promise<boolean>>();
+  /** Samples that failed to load: how many times, and when a play may ask for one again */
+  private sampleRetry = new Map<string, { tries: number; at: number }>();
+  private restOfSamplesQueued = false;
+  private soundListeners = new Set<(on: boolean) => void>();
   private engineMode: EngineMode = "hybrid"; // sample plus oscillators; "surge" is samples only, "synth" oscillators only
   private temperament: TemperamentId = "equal";
   private currentVowel = vowelAt(THEREMIN_REST).vowel;
@@ -786,13 +790,57 @@ class ManusAudioEngine {
       const { reverbNorm, resonanceNorm, handBridgeNorm } = this.lastSpatial;
       this.setSpatialParameters(this.lastCutoffNorm, reverbNorm, resonanceNorm, handBridgeNorm);
 
-      this.loadSurgeSamples();
+      this.watchSound(this.ctx);
+      this.loadNeededSamples();
     }
 
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
-    }
+    // Suspended, or interrupted by iOS: anything but running
+    if (this.ctx.state !== "running") this.resumeSound();
     return this.ctx;
+  }
+
+  /** The sound is on, or hasn't started yet. Off means the context is suspended or interrupted under the page */
+  private soundRunning(): boolean {
+    return !this.ctx || this.ctx.state === "running";
+  }
+
+  /** Tells `listener` now, then each time the sound stops or comes back. Returns the call that stops telling it */
+  public onSoundChange(listener: (on: boolean) => void): () => void {
+    this.soundListeners.add(listener);
+    listener(this.soundRunning());
+    return () => {
+      this.soundListeners.delete(listener);
+    };
+  }
+
+  /** Asks for the sound back. iOS gives it back only from a tap or a key, so a refused try waits for the next one */
+  public resumeSound() {
+    const ctx = this.ctx;
+    if (ctx && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {});
+  }
+
+  /*
+    The sound can stop under the page: after a call, Siri or an alarm, iOS Safari leaves the context "interrupted",
+    and a hidden page's can be suspended. It is asked back when the page shows again and at every tap or key until it
+    runs, and the stage says it is off meanwhile (onSoundChange)
+  */
+  private watchSound(ctx: AudioContext) {
+    const tell = () => {
+      const on = this.soundRunning();
+      for (const listener of this.soundListeners) listener(on);
+    };
+    ctx.addEventListener("statechange", tell);
+    // A context made outside a tap or a key (by a pinch, say) starts suspended and fires no change, so it is
+    // looked at once it has had time to start
+    window.setTimeout(tell, 600);
+    const wake = () => {
+      if (document.visibilityState === "visible") this.resumeSound();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", wake);
+    // Capture, so the gesture reaches here even where the stage stops it
+    window.addEventListener("pointerdown", wake, true);
+    window.addEventListener("keydown", wake, true);
   }
 
   private makeSaturationCurve(amount: number): Float32Array<ArrayBuffer> {
@@ -1002,41 +1050,88 @@ class ManusAudioEngine {
     }, 300);
   }
 
-  public async loadSurgeSamples(): Promise<void> {
-    if (this.samplesLoading || this.samplesReady || typeof window === "undefined")
-      return;
-    const ctx = this.ensureContext();
-    this.samplesLoading = true;
+  /**
+   * Loads one sample, unless it is in, on its way, or failed too recently. A failed sample is asked for again by the
+   * next play that wants it, 2 s after the first failure, then 4, 8 and so on up to a minute; meanwhile that note plays
+   * on the synth. Resolves true once the sample is in.
+   */
+  private loadSample(key: string, priority: RequestPriority = "auto"): Promise<boolean> {
+    if (this.sampleBuffers.has(key)) return Promise.resolve(true);
+    const loading = this.sampleLoads.get(key);
+    if (loading) return loading;
+    const ctx = this.ctx;
+    const retry = this.sampleRetry.get(key);
+    if (!ctx || (retry && performance.now() < retry.at)) return Promise.resolve(false);
 
-    const keys: string[] = [
-      "bourdon-drone",
-      "seq-grid-horizon",
-      "seq-tapping-arp",
-      "seq-acid-drive",
-      "seq-solar-pulse",
-    ];
-    for (const v of VOICES) {
-      keys.push(`${v.id}-z0`, `${v.id}-z1`, `${v.id}-z2`, `${v.id}-z3`);
-    }
+    const load = (async () => {
+      try {
+        const res = await fetch(`/samples/surge/${key}.mp3`, { priority });
+        if (!res.ok) throw new Error(`${key}: ${res.status}`);
+        this.sampleBuffers.set(key, await ctx.decodeAudioData(await res.arrayBuffer()));
+        this.sampleRetry.delete(key);
+        return true;
+      } catch {
+        const tries = (retry?.tries ?? 0) + 1;
+        this.sampleRetry.set(key, { tries, at: performance.now() + Math.min(60_000, 1000 * 2 ** tries) });
+        return false;
+      } finally {
+        this.sampleLoads.delete(key);
+      }
+    })();
+    this.sampleLoads.set(key, load);
+    return load;
+  }
 
-    await Promise.all(
-      keys.map(async (k) => {
-        try {
-          const res = await fetch(`/samples/surge/${k}.mp3`);
-          if (!res.ok) return;
-          const arr = await res.arrayBuffer();
-          const buf = await ctx.decodeAudioData(arr);
-          this.sampleBuffers.set(k, buf);
-        } catch {}
-      })
-    );
+  /**
+   * A stem not in yet joins on the song clock once it is, as a chord change does. One that fails is asked for again
+   * after its wait, for as long as its riff plays
+   */
+  private joinStemWhenLoaded(rhythmId: RhythmId, file: string) {
+    const playing = () => this.currentRhythm === rhythmId && !this.rhythmLoopSrc && this.playQuantizeMode !== "guide";
+    this.loadSample(file).then((ok) => {
+      if (!playing()) return;
+      if (ok) {
+        this.startStem();
+        return;
+      }
+      const wait = Math.max(250, (this.sampleRetry.get(file)?.at ?? 0) - performance.now());
+      window.setTimeout(() => {
+        if (playing()) this.joinStemWhenLoaded(rhythmId, file);
+      }, wait);
+    });
+  }
 
-    this.samplesReady = this.sampleBuffers.size > 0;
-    this.samplesLoading = false;
+  private voiceSampleKeys(voice: VoiceId): string[] {
+    return SAMPLE_ZONES.map((z) => `${voice}-${z.id}`);
+  }
+
+  /**
+   * What the first sound needs, first: the drone, the active voice's four zones and the playing riff's stem. The
+   * other voices and stems (about 3 MB, 35-40 MB once decoded) come when they are picked, or at low priority once
+   * the page is idle, so they don't hold up the hand tracker's 19 MB on a phone's connection.
+   */
+  private loadNeededSamples() {
+    this.loadSample("bourdon-drone");
+    for (const key of this.voiceSampleKeys(this.activeVoice)) this.loadSample(key);
+    const stem = RHYTHMS.find((r) => r.id === this.currentRhythm)?.loopFile;
+    if (stem && !isBeamSong(this.currentRhythm)) this.loadSample(stem);
+
+    if (this.restOfSamplesQueued) return;
+    this.restOfSamplesQueued = true;
+    const rest = () => {
+      for (const r of RHYTHMS) if (r.loopFile) this.loadSample(r.loopFile, "low");
+      for (const v of VOICES) for (const key of this.voiceSampleKeys(v.id)) this.loadSample(key, "low");
+    };
+    // A few seconds in, past the first notes and the tracker's start. Safari has no requestIdleCallback
+    window.setTimeout(() => {
+      if ("requestIdleCallback" in window) window.requestIdleCallback(rest, { timeout: 10_000 });
+      else rest();
+    }, 4000);
   }
 
   public setActiveVoiceAndMode(voice: VoiceId, mode: ModeId) {
     if (voice === this.activeVoice && mode === this.activeMode) return;
+    for (const key of this.voiceSampleKeys(voice)) this.loadSample(key);
     this.activeVoice = voice;
     this.activeMode = mode;
     // The notes played ahead have the old sound
@@ -1926,6 +2021,7 @@ class ManusAudioEngine {
       this.droneGain.connect(this.filterNode!);
 
       const droneBuf = this.sampleBuffers.get("bourdon-drone");
+      if (!droneBuf) this.loadSample("bourdon-drone");
       if (droneBuf && this.engineMode !== "synth") {
         this.droneBufferSrc = ctx.createBufferSource();
         this.droneBufferSrc.buffer = droneBuf;
@@ -2142,6 +2238,7 @@ class ManusAudioEngine {
       this.playQuantizeMode !== "guide"
     ) {
       this.startStem();
+      if (!this.rhythmLoopSrc) this.joinStemWhenLoaded(rhythmId, spec.loopFile);
     }
     // Step 0 is due now: played here, it starts with the stem instead of a frame later
     this.serviceArcade();
@@ -2233,6 +2330,8 @@ class ManusAudioEngine {
     const useSample =
       Boolean(sampleBuf) &&
       (this.engineMode === "surge" || this.engineMode === "hybrid");
+    // Not in yet, or failed: this note is the synth's, and the sample is asked for (again)
+    if (!sampleBuf && this.engineMode !== "synth") this.loadSample(sampleKey);
 
     if (useSample && sampleBuf) {
       const src = ctx.createBufferSource();

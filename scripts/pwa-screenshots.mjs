@@ -17,18 +17,22 @@ const shots = [
 ];
 
 await mkdir("public/pwa", { recursive: true });
-const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-for (const { file, viewport, scale } of shots) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: scale });
-  await context.addInitScript(() => localStorage.setItem("manus.lesson.seen", "1"));
-  const page = await context.newPage();
-  await page.goto(origin, { waitUntil: "networkidle" });
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(1500);
-  const png = await page.screenshot();
-  await sharp(png).webp({ quality: 82 }).toFile(file);
-  creditFile(file, CREDITED.find(([credited]) => credited === file)[1]);
-  console.log(file);
-  await context.close();
+// Playwright's own Chromium, never the Google Chrome installed on the machine, closed even if a shot fails
+const browser = await chromium.launch({ channel: "chromium", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+try {
+  for (const { file, viewport, scale } of shots) {
+    const context = await browser.newContext({ viewport, deviceScaleFactor: scale });
+    await context.addInitScript(() => localStorage.setItem("manus.lesson.seen", "1"));
+    const page = await context.newPage();
+    await page.goto(origin, { waitUntil: "networkidle" });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(1500);
+    const png = await page.screenshot();
+    await sharp(png).webp({ quality: 82 }).toFile(file);
+    creditFile(file, CREDITED.find(([credited]) => credited === file)[1]);
+    console.log(file);
+    await context.close();
+  }
+} finally {
+  await browser.close();
 }
-await browser.close();

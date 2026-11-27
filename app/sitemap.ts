@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { MetadataRoute } from "next";
-import { PRIVACY_UPDATED, SITE_URL } from "@/lib/site";
+import {
+  ANDROID_PRIVACY_UPDATED,
+  APPLE_PRIVACY_UPDATED,
+  LICENSES_UPDATED,
+  SITE_PRIVACY_UPDATED,
+  SITE_URL,
+} from "@/lib/site";
 
 /** The date of the newest release in CHANGELOG.md: the last time the home page changed */
 function released(): string | undefined {
@@ -15,9 +21,30 @@ export default function sitemap(): MetadataRoute.Sitemap {
     // The Android app's privacy policy, the address its Google Play listing links to
     {
       url: `${SITE_URL}/android/privacy`,
-      lastModified: PRIVACY_UPDATED,
+      lastModified: ANDROID_PRIVACY_UPDATED,
       changeFrequency: "yearly",
       priority: 0.3,
+    },
+    // The iPhone, iPad and Mac apps' privacy policy, the address their App Store listing links to
+    {
+      url: `${SITE_URL}/apple/privacy`,
+      lastModified: APPLE_PRIVACY_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.3,
+    },
+    // The website's own privacy policy: page views, storage and the camera in the browser
+    {
+      url: `${SITE_URL}/privacy`,
+      lastModified: SITE_PRIVACY_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.3,
+    },
+    // The licences of the fonts and the hand tracker the site serves
+    {
+      url: `${SITE_URL}/licenses`,
+      lastModified: LICENSES_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.2,
     },
   ];
 }

@@ -61,7 +61,7 @@ npm run build && npm run start -- --port 3322
 npm run test:e2e   # in a second terminal
 ```
 
-They drive the installed Google Chrome with WebGL in software and a fake camera, so the hand-tracking path runs headless. `npm run test:unit` runs the rest in Node, with no browser and no build: the gesture rules against a recorded hand, the camera crop, the stem stretch and the song clock. `E2E_ORIGIN=https://manus.karano.me npm run test:e2e` points them at the live site.
+They drive Playwright's own Chromium (`npx playwright install chromium` once), never the Google Chrome installed on the machine, with WebGL in software and a fake camera, so the hand-tracking path runs headless. `npm run test:unit` runs the rest in Node, with no browser and no build: the gesture rules against a recorded hand, the camera crop, the stem stretch and the song clock. `E2E_ORIGIN=https://manus.karano.me npm run test:e2e` points them at the live site.
 
 Other scripts: `node scripts/render-banner.mjs` draws the banner above from its SVG, `node scripts/pwa-screenshots.mjs` takes the install sheet's screenshots from a running build, and `node scripts/credit.mjs` writes the author credit into every image the site serves.
 
