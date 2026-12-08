@@ -1,0 +1,7 @@
+# To report a security issue on manus.karano.me, write to an address below.
+Contact: mailto:hello@karano.me
+Contact: mailto:privacy@karano.me
+Expires: 2027-10-14T00:00:00.000Z
+Preferred-Languages: en, it
+Canonical: https://manus.karano.me/.well-known/security.txt
+Policy: https://github.com/KaranO-Dev/manus-web/blob/main/SECURITY.md

@@ -1,0 +1,323 @@
+@font-face {
+  font-family: "Mona Sans";
+  src: url("/fonts/MonaSans-Variable.woff2") format("woff2");
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Monaspace Xenon";
+  src: url("/fonts/MonaspaceXenon-Variable.woff2") format("woff2");
+  font-weight: 200 800;
+  font-stretch: 100% 125%;
+  font-display: swap;
+}
+
+/*
+  Stand-ins with each face's own height, for the moment before it arrives on a slow connection: a system font whose
+  ascent and descent are set to the face's (measured in Chromium from the files in public/fonts), and its size to
+  the face's width over the page's own lines (the bold one against Mona Sans at 720 and 112%, as the headings are). Swapping in the real face then moves no line up or down (CLS 0). Which system font is
+  there varies by device; the heights hold whichever it is
+*/
+@font-face {
+  font-family: "Mona Sans Fallback";
+  src: local("Arial"), local("ArialMT"), local("Helvetica Neue"), local("Helvetica"), local("Roboto");
+  font-weight: 400;
+  size-adjust: 103.22%;
+  ascent-override: 105.6%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Mona Sans Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Neue Bold"), local("Helvetica Bold"), local("Roboto Bold");
+  font-weight: 700;
+  size-adjust: 106.4%;
+  ascent-override: 102.44%;
+  descent-override: 30.08%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Monaspace Fallback";
+  src: local("Menlo"), local("Courier New"), local("DejaVu Sans Mono"), local("Roboto Mono");
+  font-weight: 400;
+  size-adjust: 103.32%;
+  ascent-override: 91.46%;
+  descent-override: 19.36%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Monaspace Fallback";
+  src: local("Menlo Bold"), local("Courier New Bold"), local("DejaVu Sans Mono Bold"), local("Roboto Mono Bold");
+  font-weight: 700;
+  size-adjust: 103.32%;
+  ascent-override: 91.46%;
+  descent-override: 19.36%;
+  line-gap-override: 0%;
+}
+
+/* The name's letters may sit in boxes of fixed width, so only its height needs matching */
+@font-face {
+  font-family: "Anybody Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Neue Bold"), local("Helvetica Bold"), local("Roboto Bold");
+  font-weight: 700;
+  ascent-override: 79.5%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Anybody";
+  src:
+    url("/fonts/Anybody-Variable.woff2") format("woff2"),
+    url("/fonts/Anybody-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-stretch: 50% 150%;
+  font-display: swap;
+}
+
+:root {
+  /* Palette: aluminium body, wells and seams, OLED glass, key caps and ink */
+  --alu-body: #e2e0da;
+  --alu-deck: #d8d5ce;
+  --alu-well: #1a1a1d;
+  --alu-seam: #b5b1a8;
+  --alu-highlight: rgba(255, 255, 255, 0.78);
+
+  --oled-black: #050507;
+  --oled-glass: #0a0a0e;
+  --oled-line: rgba(244, 239, 230, 0.14);
+
+  --key-cap: #eceae4;
+  --key-cap-hover: #f6f5f0;
+  --key-dark: #252529;
+  --key-dark-cap: #2f2f35;
+
+  --ink: #141416;
+  --ink-muted: #5a5751;
+
+  /* Accents: the four encoder channel colours (blue, ochre, silver, vermilion) and a green for lit lamps */
+  --te-blue: #2d7ff9;
+  --te-ochre: #f5a623;
+  --te-orange: #ff3b2f;
+  --te-green: #19c37d;
+  /* The blue and the vermilion as fills under white text: deep enough for 4.5:1 at the
+     console's 8-10 px (5.51:1 and 5.06:1; the channel colours themselves give 3.8:1 and 3.6:1) */
+  --te-blue-fill: #1f63d6;
+  --te-orange-fill: #d42a1e;
+
+  --font-sans: "Mona Sans", "Mona Sans Fallback", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Monaspace Xenon", "Monaspace Fallback", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Anybody", "Anybody Fallback", "Mona Sans", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  background: #111113;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+/* Words for screen readers only, such as the sound engine's name on the readout's button */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+button:focus-visible,
+[data-air-hover="true"] {
+  outline: 2.5px solid var(--te-blue) !important;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px rgba(45, 127, 249, 0.35) !important;
+}
+
+/* Speaker grille: 6 by 4 dots */
+.speaker-grille {
+  display: grid;
+  grid-template-columns: repeat(6, 3px);
+  grid-template-rows: repeat(4, 3px);
+  gap: 3px;
+  padding-right: 4px;
+}
+
+.speaker-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #222225;
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.8);
+}
+
+.brand-badge {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--te-orange-fill);
+  color: #ffffff;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+/* The privacy policy and the licences */
+
+/* The policy scrolls in a box of its own, the height of the window */
+.policy {
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+
+.policy,
+.policy * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.policy-sheet {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: clamp(20px, 5vw, 44px);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #e7e5df 0%, #dad7d0 100%);
+  border: 1.5px solid #9c988e;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.12),
+    0 18px 42px rgba(0, 0, 0, 0.65);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+.policy-deck {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+/* The way back to the home page, at the top right of every policy and the licences */
+.policy-deck .policy-home {
+  margin-left: auto;
+  padding: 4px 0;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
+
+.policy-deck .policy-home:hover {
+  text-decoration-thickness: 2px;
+}
+
+.policy-title {
+  font-family: var(--font-display);
+  font-size: clamp(26px, 6vw, 36px);
+  line-height: 1.1;
+  text-wrap: balance;
+  letter-spacing: -0.02em;
+  font-variation-settings: "wdth" 125, "wght" 840;
+}
+
+.policy-effective {
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.policy-sheet section {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--alu-seam);
+}
+
+.policy-sheet h2 {
+  margin-bottom: 8px;
+  text-wrap: balance;
+  font-family: var(--font-display);
+  font-size: 19px;
+  line-height: 1.25;
+  font-variation-settings: "wdth" 110, "wght" 760;
+}
+
+.policy-sheet p + p,
+.policy-sheet ul + p {
+  margin-top: 12px;
+}
+
+.policy-sheet ul {
+  margin-top: 10px;
+  padding-left: 22px;
+}
+
+.policy-sheet li + li {
+  margin-top: 6px;
+}
+
+.policy-sheet li::marker {
+  color: var(--te-orange);
+}
+
+.policy-sheet a {
+  color: inherit;
+  text-underline-offset: 2px;
+}
+
+.policy-sheet a:focus-visible {
+  outline: 2.5px solid var(--te-blue);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Storage keys and file paths on the policy and licence pages: the console's mono, wrapping rather than widening the sheet */
+.policy-sheet code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+
+/* A licence in full, as its authors wrote it: line breaks kept, long lines wrapped so the page never scrolls sideways */
+.policy-licence {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.45);
+  border: 1px solid var(--alu-seam);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
